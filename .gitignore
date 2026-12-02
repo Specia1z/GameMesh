@@ -1,0 +1,21 @@
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+*.local
+
+# Go build/test output
+/bin/
+*.exe
+*.test
+*.out
+
+# Frontend dependencies and generated assets
+/web/node_modules/
+/web/dist/
+
+# IDE and OS files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

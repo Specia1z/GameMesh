@@ -1,0 +1,76 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: lanmesh
+      POSTGRES_USER: lanmesh
+      POSTGRES_PASSWORD: lanmesh_dev_only
+    ports: ["5432:5432"]
+    volumes: ["lanmesh_pg:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lanmesh -d lanmesh"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: api
+    environment:
+      LANMESH_MODE: development
+      HTTP_ADDR: :8080
+      DATABASE_URL: postgres://lanmesh:lanmesh_dev_only@postgres:5432/lanmesh?sslmode=disable
+      RELAY_PACKET_KEY_SECRET: ${RELAY_PACKET_KEY_SECRET:?set RELAY_PACKET_KEY_SECRET in .env}
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET: local-compose-jwt-secret-change-before-exposing-service
+      AGENT_TICKET_SECRET: ${AGENT_TICKET_SECRET:?set a distinct AGENT_TICKET_SECRET in .env}
+      ADMIN_EMAIL: admin@lanmesh.local
+      ADMIN_PASSWORD: change-this-admin-password
+      ALLOW_REGISTRATION: "true"
+      ALLOWED_ORIGINS: http://localhost:5173
+    ports: ["8080:8080"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  web:
+    build:
+      context: web
+      dockerfile: Dockerfile.dev
+    environment:
+      VITE_API_PROXY_TARGET: http://api:8080
+    ports: ["5173:5173"]
+    depends_on: [api]
+
+  relay-enrollment:
+    profiles: ["relay"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: relay
+    environment:
+      DATABASE_URL: postgres://lanmesh:lanmesh_dev_only@postgres:5432/lanmesh?sslmode=disable
+      RELAY_PACKET_KEY_SECRET: ${RELAY_PACKET_KEY_SECRET:?set RELAY_PACKET_KEY_SECRET in .env}
+      AGENT_TICKET_PUBLIC_KEY: ${AGENT_TICKET_PUBLIC_KEY:-}
+      RELAY_TLS_CERT_FILE: /run/relay-tls/tls.crt
+      RELAY_TLS_KEY_FILE: /run/relay-tls/tls.key
+      RELAY_ENROLLMENT_ADDR: :8443
+    volumes:
+      - ${RELAY_TLS_DIR:-./relay-tls}:/run/relay-tls:ro
+    ports: ["8443:8443", "9900:9900/udp"]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+volumes:
+  lanmesh_pg:
